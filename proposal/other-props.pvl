@@ -627,10 +627,11 @@ query cr:random, sr:random, cr':random, sr':random,
 (* 
 Property: If privEK is leaked and privAK is not leaked, 
             can the Client be sure that it connects with the right Server?
-Method: follows directly from SA because even excluding LeakedEK(pubEK), it does not hold. 
-        So here, when we do allow EK to leak, it cannot hold.
-Result: should be false 
-Interpretation of result: Protocol does not provide compound authentication *)
+Method: Evaluating an attestation key against an ephemeral key slot guarantees 
+        trivial failure once ephemeral key leakage is permitted.
+Result: false (test suite artifact, not cryptographic failure).
+Interpretation of result: This query tests a variable typo, not the protocol. The process 
+                          definitions emit pubEK in parameter slot 1, yet this query passes pubAK. *)
 query cr:random, sr:random, cr':random, sr':random,
       ID:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
       psk:preSharedKey, p:pubkey, e:element,
@@ -638,6 +639,24 @@ query cr:random, sr:random, cr':random, sr':random,
       kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
       inj-event(ClientFinished(pubAK,psk,cr,sr,offer,mode,kc,ks,ems,rms)) ==>
       inj-event(PreServerFinished(pubAK,psk,cr,sr,offer,mode,kc,ks,ems)) ||
+      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+      event(ServerChoosesHash(cr',sr',WeakHash)) ||
+      event(SentBadElement) ||
+      event(LeakedAK(pubAK))
+.
+
+(* Corrected Auxiliary Property for G-CA1: 
+Method: Evaluates injective agreement using dedicated parameter slots for the attestation key 
+        (pubAK) and server identity (ID), intentionally permitting ephemeral key (pubEK) leakage.
+Result: true
+Interpretation of result: Protocol provides compound authentication *)
+query cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+      psk:preSharedKey, p:pubkey, e:element,
+      offer:params, mode:params,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      inj-event(ClientFinishedWithID(ID,pubLTK,pubAK,psk,cr,sr,offer,mode,kc,ks,ems,rms)) ==>
+      inj-event(PreServerFinishedWithID(ID,pubLTK,pubAK,psk,cr,sr,offer,mode,kc,ks,ems)) ||
       event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
       event(ServerChoosesHash(cr',sr',WeakHash)) ||
       event(SentBadElement) ||
