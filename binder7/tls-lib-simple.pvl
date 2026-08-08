@@ -281,8 +281,8 @@ fun nego(tls_typ,kex_alg,hash_alg,ev_typ): params [data].
 fun CH(random,params,random):msg [data].  (* ClientHello *)
 fun SH(random,params):msg [data].  (* ServerHello *)
 (* EncryptedExtensions msg not modelled *)
-(*  CRT(pubEK ,quote    ,selfsign ,ID_S    ,server_cert ) *)
-fun CRT(pubkey,bitstring,bitstring,identity,bitstring   ):msg [data].  (* Certificate message of TLS *)
+(*  CRT(pubEK ,quote    ,ID_S    ,server_cert ) *)
+fun CRT(pubkey,bitstring,identity,bitstring   ):msg [data].  (* Certificate message of TLS *)
 fun CV(bitstring):msg [data].  (* CertificateVerify *)
 fun CV_Ext(bitstring,bitstring):msg [data].  (* Extended CertificateVerify *)
 fun FIN(bitstring):msg [data].  (* Finished *)
@@ -444,6 +444,9 @@ event ServerStateEvKc(bitstring,ae_key).  (* quote,kc *)
 
 event ServerID(identity,bitstring).  (* Server's ID and session key gxy *)
 event ClientID(identity,bitstring).  (* Client's view of the Server's ID and session key gxy *)
+
+event ClientStateEvID(bitstring,ae_key,identity,pubkey,pubkey). (* quote,kc,ID,pubLTK,pubEK *)
+event ServerStateEvID(bitstring,ae_key,identity,pubkey,pubkey). (* quote,kc,ID,pubLTK,pubEK *)
 (**********************************************************************)
 (* Type Declarations *)
 (**********************************************************************)
@@ -510,7 +513,25 @@ query idS, idXS: identity, gxy:bitstring;
 
 
 (* should be false (confirms event is reachable) *)
-(* query event(test4). *)
+query cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+      psk:preSharedKey, p:pubkey, e:element,
+      offer:params, mode:params,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      attacker(kc) &&
+      event(ClientFinishedWithBothPub(pubAK,psk,pubEK,cr,sr,offer,mode,kc,ks,ems,rms))
+.
+
+(* should be false (confirms event is reachable) *)
+query pubEK:pubkey,dev_state:bitstring,quote:bitstring,
+      cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,
+      psk:preSharedKey, e:element,
+      offer:params, mode:params, ID_S:identity,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      event(ClientComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr,pubEK,dev_state)) &&
+      event(PreServerComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,cr,sr,pubEK,dev_state))
+.
 
 (* should be false (confirms event is reachable) *)
  query rdata:bitstring;
@@ -558,7 +579,6 @@ query pubEK:pubkey,dev_state:bitstring,quote:bitstring,
   event(LeakedLTK(pubLTK))
 .
 
-
 (**********************************************************************)
 (* Relay attacks queries *)
 (**********************************************************************)
@@ -577,6 +597,12 @@ query ev:bitstring,kch:ae_key;
 query ev:bitstring,kc:ae_key;
       event(ClientStateEvKc(ev,kc)) &&
       event(ServerStateEvKc(ev,kc))
+.
+
+query ID:identity,pubLTK:pubkey,pubEK:pubkey,
+      ev:bitstring,kc:ae_key;
+      event(ClientStateEvID(ev,kc,ID,pubLTK,pubEK)) &&
+      event(ServerStateEvID(ev,kc,ID,pubLTK,pubEK))
 .
 
 (**********************************************************************)
@@ -600,7 +626,7 @@ Parameters: Quote instead of dev_state
 Events: 
   ServerStateEv after verifying CFin.
   Rationale: Both endpoints have accepted the connection with the same evidence. 
-Result: true for Binder #3,5,7; and false otherwise
+Result: true
 *)
 query ev:bitstring,gxy1:bitstring,gxy2:bitstring,
  pubEK:pubkey,dev_state:bitstring,quote:bitstring,
@@ -618,7 +644,7 @@ query ev:bitstring,gxy1:bitstring,gxy2:bitstring,
 (*
 Goal G2: Binding to client_write_key (kch) derived from handshake traffic secret (htsc) 
 Rationale: It has log_SH in addition to gxy
-Result: false for all except our proposed
+Result: true
 *)
 query ev:bitstring,kch1:ae_key,kch2:ae_key;
       event(ClientStateEvKch(ev,kch1)) &&
@@ -629,13 +655,68 @@ query ev:bitstring,kch1:ae_key,kch2:ae_key;
 (* 
 Goal G3: w.r.t. client_write_key (kc) for application data derived from client_application_traffic_secret_0 (atsc) 
 Rationale: It has transcript hash up to log_SF (vs. log_SH in above property).
-Result: false
 *)
+
+(* Expected false without identity binding *)
 query ev:bitstring,kc1:ae_key,kc2:ae_key;
       event(ClientStateEvKc(ev,kc1)) &&
       event(ServerStateEvKc(ev,kc2)) ==>
+      (kc1 = kc2).
+
+(* Query updated to include ID. Requires clean CRT message. 
+Expected results: true *)
+query ID:identity,pubLTK:pubkey,pubEK:pubkey,
+      ev:bitstring,kc1:ae_key,kc2:ae_key;
+      event(ClientStateEvID(ev,kc1,ID,pubLTK,pubEK)) &&
+      event(ServerStateEvID(ev,kc2,ID,pubLTK,pubEK)) ==>
       (kc1 = kc2)
 .
+
+(* Application traffic secrecy *
+Goal: The only way an attacker can know kc used by the client is that some compromise has happened. 
+Formalization: 
+  Need for "&& ClientFinished": It binds the attacker knows the specific key that the client 
+  has accepted and is going to use in communication. This excludes other time points in the
+  protocol when the handshake has not yet completed. 
+Result: true
+*)
+query cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+      psk:preSharedKey, p:pubkey, e:element,
+      offer:params, mode:params,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      attacker(kc) &&
+      event(ClientFinishedWithBothPub(pubAK,psk,pubEK,cr,sr,offer,mode,kc,ks,ems,rms)) ==> 
+      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+      event(SentBadElement) ||
+      event(LeakedAK(pubAK))
+.
+
+(* Property G-C2: Composition Property for Relay attack *
+Goal: If the client finished the session with RA and TLS session parameters, 
+            it must have started with the server having exactly the same RA and TLS session parameters 
+            as long as privAK is not leaked ...
+Events: ClientComp is placed when Client is ready to establish connection (just before sending ClientFinished); 
+        PreServerComp is placed just before sending ServerFinished
+Parameters of agreement: Combines the parameters of agreement from RA property (G-RA) and TLS property (G-TLS)
+Method: added all assumptions of RA property (G-RA) and TLS property (G-TLS) 
+Result: true
+Interpretation of result: Cryptographic binding of RA and TLS protocols is no longer weak. 
+*)
+query pubEK:pubkey,dev_state:bitstring,quote:bitstring,
+      cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,
+      psk:preSharedKey, e:element,
+      offer:params, mode:params, ID_S:identity,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      inj-event(ClientComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr,pubEK,dev_state)) ==>
+      inj-event(PreServerComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,cr,sr,pubEK,dev_state)) ||
+      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+      (* event(SentBadElement) || *)
+      event(LeakedAK(pubAK))
+.
+
+(* Please run other-props.pvl for full analysis *)
 
 (********************************************************)
 (* Client *)
@@ -672,7 +753,7 @@ let Client(ID_C:identity,ID_S:identity,pubAK:pubkey,pubCA:pubkey) =
 
   let gxy = e2b(dh_exp(g,gy,x)) in  (* represents (EC)DHE in Key Derivation [Sec. 7.1, RFC8446] *)
   let (hs:bitstring,kch:ae_key,ksh:ae_key,kcm:mac_key,ksm:mac_key) = kdf_hs(es,gxy,log_SH) in
-  in(io,CRT(pubEK,quote,selfsign,=ID_S,server_cert));  (* receive Certificate message (Note: =ID_S can be removed) *)
+  in(io,CRT(pubEK,quote,ID_S,server_cert));  (* receive Certificate message (Note: =ID_S can be removed) *)
   let (id_pub_pair:bitstring, sig1:bitstring) = server_cert in  (* check server_cert format *)
 	let (=ID_S,pubLTK:pubkey) = id_pub_pair in  (* check signed data format *)
   if verify(pubCA,id_pub_pair,sig1) = true then  (* check signatures on server_cert *)
@@ -681,10 +762,10 @@ let Client(ID_C:identity,ID_S:identity,pubAK:pubkey,pubCA:pubkey) =
 	let (rdata:bitstring,dev_status1:bitstring) = dataSign in  (* check dataSign format *)
   if verify(pubAK,dataSign,sig) = true then  (* check signatures on Quote *)
   if dev_status1 = dev_statusRef then  (*check measurements against Ref. Values *)
-  if rdata = (ar,exp0,pubEK) then (* Binder7 = Binder2 || Binder3 || Binder4 *)
+  if rdata = (sr,exp0,mode,pubEK) then (* log_SH contains sent ClientHello || received ServerHello. Alternatively: (sr,exp0,mode,pubEK) (log_SH,pubEK) *)
   (* event Appraised(log_SH); *)
   (* event AcceptedRdata(dev_status1); *)
-  let log_CRT = (log_SH,CRT(pubEK,quote,selfsign,ID_S,server_cert)) in  (* after this step, log_CRT contains sent ClientHello || received ServerHello || received Certificate *)
+  let log_CRT = (log_SH,CRT(pubEK,quote,ID_S,server_cert)) in  (* after this step, log_CRT contains sent ClientHello || received ServerHello || received Certificate *)
 
   in(io,CV_Ext(s,s_LTK));  (* receive CertificateVerify message *)
   if verify(pubEK,hash(shash_algo,log_CRT),s) = true then  (* log_CRT contains msgs up to Certificate *)
@@ -719,6 +800,7 @@ let Client(ID_C:identity,ID_S:identity,pubAK:pubkey,pubCA:pubkey) =
     event ClientRAWithoutAK(pubEK,dev_status1,quote);    
     event ClientRANew(NULL_ID,NULL_pubkey,pubAK,pubEK,dev_status1,quote);
     event ClientID(ID_S,gxy);
+    event ClientStateEvID(quote,kc,ID_S,pubLTK,pubEK);
     event ClientStateEvKc(quote,kc);    
     event ClientStateEvKch(quote,kch);
     event ClientStateEv(quote,gxy);
@@ -771,7 +853,7 @@ let Server(ID_S:identity, privLTK: privkey, privAK: privkey, privEK: privkey,ID_
   event ServerID(ID_S,gxy);
 
   (* Evidence generation *)
-  let rdata = (ar,exp0,pubEK) in (* Binder7 = Binder2 || Binder3 || Binder4 *)
+  let rdata = (sr,exp0,mode,pubEK) in (* log_SH contains sent ClientHello || received ServerHello. Alternatively: (sr,exp0,mode,pubEK) (log_SH,pubEK) *)
   (* model of dev_status (measurements): input from adversary *)
   (* Lets the adversary instantiate any desired VM 
       but only the one with correct measurements will be accepted at Verifier *)
@@ -788,8 +870,8 @@ let Server(ID_S:identity, privLTK: privkey, privAK: privkey, privEK: privkey,ID_
   event ServerRA(ID_S,pubLTK,pubAK,pubEK,dev_status1,quote);  
   event ServerRA2(pubAK,pubEK,dev_status1);
   event ServerRAWithoutAK(pubEK,dev_status1,quote);
-  out(io,CRT(pubEK,quote,selfsign,ID_S,server_cert));  (* Send Certificate message *)
-  let log_CRT = (log_SH,CRT(pubEK,quote,selfsign,ID_S,server_cert)) in  (* received ClientHello || sent ServerHello || sent Certificate *)
+  out(io,CRT(pubEK,quote,ID_S,server_cert));  (* Send Certificate message *)
+  let log_CRT = (log_SH,CRT(pubEK,quote,ID_S,server_cert)) in  (* received ClientHello || sent ServerHello || sent Certificate *)
 
   (* CertificateVerify message *)
   let sg     = sign(privEK ,hash(hash_algo,log_CRT)) in  (* A signature over the value Transcript-Hash(Handshake Context, Certificate) [Sec. 4.4, RFC8446] using LTK; Handshake Context via first row of table in Sec. 4.4 of RFC8446. log_CRT contains Handshake Context, Certificate. *)
@@ -818,6 +900,7 @@ let Server(ID_S:identity, privLTK: privkey, privAK: privkey, privEK: privkey,ID_
   if m2 = hmac(StrongHash,kcm,log_SFIN) then  (* kcm represents kcm; check mac of finished from client *)
     let log_CFIN = (log_SFIN,FIN(m2)) in  (* received ClientHello || sent ServerHello || sent Certificate || sent CertificateVerify || sent ServerFinished || received ClientFinished *)
 	let rms =  kdf_psk(ms,log_CFIN) in
+  event ServerStateEvID(quote,kc,ID_S,pubLTK,pubEK);
   event ServerStateEvKc(quote,kc);
   event ServerStateEvKch(quote,kch);
   event ServerStateEv(quote,gxy);

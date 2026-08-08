@@ -1,3 +1,4 @@
+
 (**********************************************************************)
 (* Secrecy queries *)
 (**********************************************************************)
@@ -50,7 +51,7 @@ query cr:random, sr:random, cr':random, sr':random,
       offer:params, mode:params,
       kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
   attacker(new privAK) &&
-  event(ClientFinished(pk(new privAK),psk,cr,sr,offer,mode,kc,ks,ems,rms)) ==>
+  event(ClientFinishedWithBothPub(pk(new privAK),psk,pubEK,cr,sr,offer,mode,kc,ks,ems,rms)) ==> 
   event(LeakedAK(pk(new privAK)))
 .
 
@@ -60,8 +61,7 @@ Formalization:
   Need for "&& ClientFinished": It binds the attacker knows the specific key that the client 
   has accepted and is going to use in communication. This excludes other time points in the
   protocol when the handshake has not yet completed. 
-Result: should be false 
-  Fixed in next query
+Result: true
 *)
 query cr:random, sr:random, cr':random, sr':random,
       ID:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
@@ -69,36 +69,76 @@ query cr:random, sr:random, cr':random, sr':random,
       offer:params, mode:params,
       kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
       attacker(kc) &&
-      event(ClientFinished(pubAK,psk,cr,sr,offer,mode,kc,ks,ems,rms)) ==>
+      event(ClientFinishedWithBothPub(pubAK,psk,pubEK,cr,sr,offer,mode,kc,ks,ems,rms)) ==> 
       event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
-      event(ServerChoosesHash(cr',sr',WeakHash)) ||
       event(SentBadElement) ||
-      event(LeakedAK(pubAK)) ||
-      event(LeakedEK(pubEK))
+      event(LeakedAK(pubAK))
 .
 
-(* Replace pubAK with anyAK in LeakedAK *)
-(* Result: true *)
+(* Result: true  *)
 query cr:random, sr:random, cr':random, sr':random,
-      ID:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,anyAK:pubkey,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
       psk:preSharedKey, p:pubkey, e:element,
       offer:params, mode:params,
       kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
       attacker(kc) &&
-      event(ClientFinished(pubAK,psk,cr,sr,offer,mode,kc,ks,ems,rms)) ==>
+      event(ClientFinishedWithBothPub(pubAK,psk,pubEK,cr,sr,offer,mode,kc,ks,ems,rms)) ==> 
       event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
       event(ServerChoosesHash(cr',sr',WeakHash)) ||
       event(SentBadElement) ||
-      event(LeakedAK(anyAK)) ||
+      event(LeakedLTK(pubLTK))
+.
+
+(* Expected false unless paired with trusted 3rd party root-of-trust, such as a signed AR *)
+query cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+      psk:preSharedKey, p:pubkey, e:element,
+      offer:params, mode:params,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      attacker(kc) &&
+      event(ClientFinishedWithBothPub(pubAK,psk,pubEK,cr,sr,offer,mode,kc,ks,ems,rms)) ==> 
+      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+      event(ServerChoosesHash(cr',sr',WeakHash)) ||
+      event(SentBadElement) ||
       event(LeakedEK(pubEK))
 .
 
-(* With all RA and TLS arguments 
-Result: true *)
+(* Sanity check: should be false without RHS disjunctions *)
+query cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+      psk:preSharedKey, p:pubkey, e:element,
+      offer:params, mode:params,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      attacker(kc) &&
+      event(ClientFinishedWithBothPub(pubAK,psk,pubEK,cr,sr,offer,mode,kc,ks,ems,rms))
+.
+
+(* 
+Goal: The only way an attacker can know kc used by the client is that some compromise has happened. 
+Formalization: 
+  Need for "&& ClientFinished": It binds the attacker knows the specific key that the client 
+  has accepted and is going to use in communication. This excludes other time points in the
+  protocol when the handshake has not yet completed. 
+Result: true
+*)
 query pubEK:pubkey,dev_state:bitstring,quote:bitstring,
       cr:random, sr:random, cr':random, sr':random,
       ID:identity,pubLTK:pubkey,pubAK:pubkey,
-      psk:preSharedKey, e:element,
+      psk:preSharedKey, e:element, ev:bitstring,
+      offer:params, mode:params, ID_S:identity,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      attacker(kc) &&
+      event(ClientComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr,pubEK,dev_state)) ==>
+      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+      event(SentBadElement) ||
+      event(LeakedAK(pubAK))
+.
+
+(* Result: true  *)
+query pubEK:pubkey,dev_state:bitstring,quote:bitstring,
+      cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,
+      psk:preSharedKey, e:element, ev:bitstring,
       offer:params, mode:params, ID_S:identity,
       kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
       attacker(kc) &&
@@ -106,8 +146,33 @@ query pubEK:pubkey,dev_state:bitstring,quote:bitstring,
       event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
       event(ServerChoosesHash(cr',sr',WeakHash)) ||
       event(SentBadElement) ||
-      event(LeakedAK(pubAK)) ||
+      event(LeakedLTK(pubLTK))
+.
+
+(* Expected false unless paired with trusted 3rd party root-of-trust, such as a signed AR *)
+query pubEK:pubkey,dev_state:bitstring,quote:bitstring,
+      cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,
+      psk:preSharedKey, e:element, ev:bitstring,
+      offer:params, mode:params, ID_S:identity,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      attacker(kc) &&
+      event(ClientComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr,pubEK,dev_state)) ==>
+      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+      event(ServerChoosesHash(cr',sr',WeakHash)) ||
+      event(SentBadElement) ||
       event(LeakedEK(pubEK))
+.
+
+(* Sanity check: should be false without RHS disjunctions *)
+query pubEK:pubkey,dev_state:bitstring,quote:bitstring,
+      cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,
+      psk:preSharedKey, e:element, ev:bitstring,
+      offer:params, mode:params, ID_S:identity,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      attacker(kc) &&
+      event(ClientComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr,pubEK,dev_state))
 .
 
 (**********************************************************************)
@@ -395,7 +460,22 @@ Formalization:
 Details:
   cloud.example.com is ID of physical machine (host) associated with LTK.
 *)
+(* Result: true  *)
+query idS,idXS:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+  gxy:bitstring,
+  cr:random, sr:random, cr':random, sr':random,
+  psk:preSharedKey, p:pubkey, e:element,
+  offer:params, mode:params,
+  kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;  
+  (event(ServerID(idS,gxy)) &&
+  event(ClientID(idXS,gxy))) ==>
+  (idS = idXS) ||
+  event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+  event(SentBadElement) ||
+  event(LeakedAK(pubAK))
+.
 
+(* Result: true  *)
 query idS,idXS:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
   gxy:bitstring,
   cr:random, sr:random, cr':random, sr':random,
@@ -408,8 +488,35 @@ query idS,idXS:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
   event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
   event(ServerChoosesHash(cr',sr',WeakHash)) ||
   event(SentBadElement) ||
-  event(LeakedAK(pubAK)) ||
+  event(LeakedLTK(pubLTK))
+.
+
+(* Expected false unless paired with trusted 3rd party root-of-trust, such as a signed AR *)
+query idS,idXS:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+  gxy:bitstring,
+  cr:random, sr:random, cr':random, sr':random,
+  psk:preSharedKey, p:pubkey, e:element,
+  offer:params, mode:params,
+  kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;  
+  (event(ServerID(idS,gxy)) &&
+  event(ClientID(idXS,gxy))) ==>
+  (idS = idXS) ||
+  event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+  event(ServerChoosesHash(cr',sr',WeakHash)) ||
+  event(SentBadElement) ||
   event(LeakedEK(pubEK))
+.
+
+(* Sanity check: should be false without RHS disjunctions *)
+query idS,idXS:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+  gxy:bitstring,
+  cr:random, sr:random, cr':random, sr':random,
+  psk:preSharedKey, p:pubkey, e:element,
+  offer:params, mode:params,
+  kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;  
+  (event(ServerID(idS,gxy)) &&
+  event(ClientID(idXS,gxy))) ==>
+  (idS = idXS)
 .
 
 (* Property G-TLS2: Server authentication property for MITM attacks
@@ -434,6 +541,11 @@ G-TLS2a: Aliveness
 Parameters ds = ID_S
 Result: true
 *)
+(*
+G-TLS2a: Aliveness
+Parameters ds = ID_S
+Result: true
+*)
 query cr:random, sr:random, cr':random, sr':random,
       ID_S:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
       psk:preSharedKey, p:pubkey, e:element,
@@ -442,7 +554,6 @@ query cr:random, sr:random, cr':random, sr':random,
       event(ClientFinishedAliveness(ID_S)) ==>
       event(PreServerFinishedAliveness(ID_S)) ||
       event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
-      event(ServerChoosesHash(cr',sr',WeakHash)) ||
       event(SentBadElement) ||
       event(LeakedAK(pubAK)) ||
       event(LeakedEK(pubEK))
@@ -461,7 +572,6 @@ query cr:random, sr:random, cr':random, sr':random,
       event(ClientFin1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms)) ==>
       event(PreServerFin1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems)) ||
       event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
-      event(ServerChoosesHash(cr',sr',WeakHash)) ||
       event(SentBadElement) ||
       event(LeakedAK(pubAK)) ||
       event(LeakedEK(pubEK))
@@ -481,7 +591,6 @@ query cr:random, sr:random, cr':random, sr':random,
       inj-event(ClientFin1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms)) ==>
       inj-event(PreServerFin1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems)) ||
       event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
-      event(ServerChoosesHash(cr',sr',WeakHash)) ||
       event(SentBadElement) ||
       event(LeakedAK(pubAK)) ||
       event(LeakedEK(pubEK))
@@ -501,100 +610,53 @@ query cr:random, sr:random, cr':random, sr':random,
       inj-event(ClientFinRecent1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr)) ==>
       inj-event(PreServerFinRecent1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,cr,sr)) ||
       event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+      event(SentBadElement) ||
+      event(LeakedAK(pubAK))
+.
+
+(* Result: true  *)
+query cr:random, sr:random, cr':random, sr':random,
+      ID_S:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+      psk:preSharedKey, p:pubkey, e:element,
+      offer:params, mode:params,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      inj-event(ClientFinRecent1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr)) ==>
+      inj-event(PreServerFinRecent1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,cr,sr)) ||
+      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
       event(ServerChoosesHash(cr',sr',WeakHash)) ||
       event(SentBadElement) ||
-      event(LeakedAK(pubAK)) ||
+      event(LeakedLTK(pubLTK))
+.
+
+(* Expected false unless paired with trusted 3rd party root-of-trust, such as a signed AR *)
+query cr:random, sr:random, cr':random, sr':random,
+      ID_S:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+      psk:preSharedKey, p:pubkey, e:element,
+      offer:params, mode:params,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      inj-event(ClientFinRecent1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr)) ==>
+      inj-event(PreServerFinRecent1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,cr,sr)) ||
+      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+      event(ServerChoosesHash(cr',sr',WeakHash)) ||
+      event(SentBadElement) ||
       event(LeakedEK(pubEK))
+.
+
+(* Sanity check: should be false without RHS disjunctions *)
+query cr:random, sr:random, cr':random, sr':random,
+      ID_S:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+      psk:preSharedKey, p:pubkey, e:element,
+      offer:params, mode:params,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      inj-event(ClientFinRecent1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr)) ==>
+      inj-event(PreServerFinRecent1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,cr,sr))
 .
 
 (**********************************************************************)
 (* Auxiliary Properties for G-TLS2 *)
 
 (* For mutual authentication only *)
-(*
-Weak agreement
-Result: false
-Client authentication:
-  Client identity (ID_C) match does not necessarily imply client authentication. 
-  Server knows which set of clients it wants to communicate with 
-  a protocol guarantees to an client C weak agreement with server S if ... 
-Server authentication:
-  a protocol guarantees to an Server S weak agreement with client C if ... 
-  This property will always return false for a protocol where client authentication is not there 
-  TODO: even fail for all protocols since client did not send its certificate for mTLS
-  ProVerif will find execution path where ID_C does not match 
-*)
-query cr:random, sr:random, cr':random, sr':random,
-      ID_S:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
-      psk:preSharedKey, p:pubkey, e:element,
-      offer:params, mode:params,
-      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring,ID_C:identity;
-      event(ClientFinishedWeakAgr(ID_S,ID_C)) ==>
-      event(PreServerFinishedWeakAgr(ID_S,ID_C)) ||
-      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
-      event(ServerChoosesHash(cr',sr',WeakHash)) ||
-      event(SentBadElement) ||
-      event(LeakedAK(pubAK)) ||
-      event(LeakedEK(pubEK))
-.
-
-(*
-Non-injective agreement
-ds = pubLTK,psk,offer,mode,kc,ks,ems,rms
-Result: false
-*)
-query cr:random, sr:random, cr':random, sr':random,
-      ID_S:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
-      psk:preSharedKey, p:pubkey, e:element,
-      offer:params, mode:params,
-      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring,ID_C:identity;
-      event(ClientFinAgr(ID_S,ID_C,pubLTK,psk,offer,mode,kc,ks,ems,rms)) ==>
-      event(PreServerFinAgr(ID_S,ID_C,pubLTK,psk,offer,mode,kc,ks,ems)) ||
-      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
-      event(ServerChoosesHash(cr',sr',WeakHash)) ||
-      event(SentBadElement) ||
-      event(LeakedAK(pubAK)) ||
-      event(LeakedEK(pubEK))
-.
-
-(*
-Injective agreement
-ds = pubLTK,psk,offer,mode,kc,ks,ems,rms
-Replace event by inj-event in non-injective agreement
-Result: false
-*)
-query cr:random, sr:random, cr':random, sr':random,
-      ID_S:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
-      psk:preSharedKey, p:pubkey, e:element,
-      offer:params, mode:params,
-      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring,ID_C:identity;
-      inj-event(ClientFinAgr(ID_S,ID_C,pubLTK,psk,offer,mode,kc,ks,ems,rms)) ==>
-      inj-event(PreServerFinAgr(ID_S,ID_C,pubLTK,psk,offer,mode,kc,ks,ems)) ||
-      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
-      event(ServerChoosesHash(cr',sr',WeakHash)) ||
-      event(SentBadElement) ||
-      event(LeakedAK(pubAK)) ||
-      event(LeakedEK(pubEK))
-.
-
-(*
-Recent injective agreement
-ds = pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr
-Result: false
-*)
-query cr:random, sr:random, cr':random, sr':random,
-      ID_S:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
-      psk:preSharedKey, p:pubkey, e:element,
-      offer:params, mode:params,
-      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring,ID_C:identity;
-      inj-event(ClientFinRecentAgr(ID_S,ID_C,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr)) ==>
-      inj-event(PreServerFinRecentAgr(ID_S,ID_C,pubLTK,psk,offer,mode,kc,ks,ems,cr,sr)) ||
-      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
-      event(ServerChoosesHash(cr',sr',WeakHash)) ||
-      event(SentBadElement) ||
-      event(LeakedAK(pubAK)) ||
-      event(LeakedEK(pubEK))
-.
+(* [SNIPPED] *)
 
 (**********************************************************************)
 (* Compound Authentication Properties *)
@@ -606,9 +668,22 @@ Goal: If privEK is leaked and privAK is not leaked,
 Method: follows directly from SA because even excluding LeakedEK(pubEK), it does not hold. 
         So here, when we do allow EK to leak, it cannot hold.
 Formalization: Remove leakage of privEK from G-TLS2d: Recent One-way injective agreement
-Result: false
-Interpretation of result: Protocol does not provide compound authentication
+Result: true
+Interpretation of result: Protocol does provide compound authentication
 *)
+query cr:random, sr:random, cr':random, sr':random,
+      ID_S:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+      psk:preSharedKey, p:pubkey, e:element,
+      offer:params, mode:params,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      inj-event(ClientFinRecent1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr)) ==>
+      inj-event(PreServerFinRecent1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,cr,sr)) ||
+      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+      event(SentBadElement) ||
+      event(LeakedAK(pubAK))
+.
+
+(* Result: true  *)
 query cr:random, sr:random, cr':random, sr':random,
       ID_S:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
       psk:preSharedKey, p:pubkey, e:element,
@@ -619,7 +694,31 @@ query cr:random, sr:random, cr':random, sr':random,
       event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
       event(ServerChoosesHash(cr',sr',WeakHash)) ||
       event(SentBadElement) ||
-      event(LeakedAK(pubAK))
+      event(LeakedLTK(pubLTK))
+.
+
+(* Expected false unless paired with trusted 3rd party root-of-trust, such as a signed AR *)
+query cr:random, sr:random, cr':random, sr':random,
+      ID_S:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+      psk:preSharedKey, p:pubkey, e:element,
+      offer:params, mode:params,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      inj-event(ClientFinRecent1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr)) ==>
+      inj-event(PreServerFinRecent1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,cr,sr)) ||
+      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+      event(ServerChoosesHash(cr',sr',WeakHash)) ||
+      event(SentBadElement) ||
+      event(LeakedEK(pubEK))
+.
+
+(* Sanity check: should be false without RHS disjunctions *)
+query cr:random, sr:random, cr':random, sr':random,
+      ID_S:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+      psk:preSharedKey, p:pubkey, e:element,
+      offer:params, mode:params,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      inj-event(ClientFinRecent1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr)) ==>
+      inj-event(PreServerFinRecent1WayAgr(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,cr,sr))
 .
 
 (**********************************************************************)
@@ -629,15 +728,19 @@ Property: If privEK is leaked and privAK is not leaked,
             can the Client be sure that it connects with the right Server?
 Method: follows directly from SA because even excluding LeakedEK(pubEK), it does not hold. 
         So here, when we do allow EK to leak, it cannot hold.
-Result: should be false 
-Interpretation of result: Protocol does not provide compound authentication *)
+Result: true
+Interpretation of result: Protocol does provide compound authentication *)
 query cr:random, sr:random, cr':random, sr':random,
       ID:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
       psk:preSharedKey, p:pubkey, e:element,
       offer:params, mode:params,
       kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
-      inj-event(ClientFinished(pubAK,psk,cr,sr,offer,mode,kc,ks,ems,rms)) ==>
-      inj-event(PreServerFinished(pubAK,psk,cr,sr,offer,mode,kc,ks,ems)) ||
+      (* inj-event(ClientFinished(pubEK,psk,cr,sr,offer,mode,kc,ks,ems,rms)) ==> *)
+      inj-event(ClientFinishedWithID(ID,pubLTK,pubAK,psk,cr,sr,offer,mode,kc,ks,ems,rms)) ==>
+      (* event(ClientFinishedWithBothPub(pubAK,psk,pubEK,cr,sr,offer,mode,kc,ks,ems,rms)) ==> *)
+      (* inj-event(PreServerFinished(pubEK,psk,cr,sr,offer,mode,kc,ks,ems)) || *)
+      inj-event(PreServerFinishedWithID(ID,pubLTK,pubAK,psk,cr,sr,offer,mode,kc,ks,ems)) ||
+      (* event(PreServerFinishedWithBothPub(pubAK,psk,pubEK,cr,sr,offer,mode,kc,ks,ems)) || *)
       event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
       event(ServerChoosesHash(cr',sr',WeakHash)) ||
       event(SentBadElement) ||
@@ -659,8 +762,39 @@ query cr:random, sr:random, cr':random, sr':random,
       event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
       event(ServerChoosesHash(cr',sr',WeakHash)) ||
       event(SentBadElement) ||
-      event(LeakedAK(pubAK)) ||
+      event(LeakedLTK(pubLTK))
+.
+
+(* Expected false unless paired with trusted 3rd party root-of-trust, such as a signed AR *)
+query cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+      psk:preSharedKey, p:pubkey, e:element,
+      offer:params, mode:params,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      (* inj-event(ClientFinished(pubEK,psk,cr,sr,offer,mode,kc,ks,ems,rms)) ==> *)
+      inj-event(ClientFinishedWithID(ID,pubLTK,pubAK,psk,cr,sr,offer,mode,kc,ks,ems,rms)) ==>
+      (* event(ClientFinishedWithBothPub(pubAK,psk,pubEK,cr,sr,offer,mode,kc,ks,ems,rms)) ==> *)
+      (* inj-event(PreServerFinished(pubEK,psk,cr,sr,offer,mode,kc,ks,ems)) || *)
+      inj-event(PreServerFinishedWithID(ID,pubLTK,pubAK,psk,cr,sr,offer,mode,kc,ks,ems)) ||
+      (* event(PreServerFinishedWithBothPub(pubAK,psk,pubEK,cr,sr,offer,mode,kc,ks,ems)) || *)
+      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+      event(ServerChoosesHash(cr',sr',WeakHash)) ||
+      event(SentBadElement) ||
       event(LeakedEK(pubEK))
+.
+
+(* Sanity check: should be false without RHS disjunctions *)
+query cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,pubEK:pubkey,
+      psk:preSharedKey, p:pubkey, e:element,
+      offer:params, mode:params,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      (* inj-event(ClientFinished(pubEK,psk,cr,sr,offer,mode,kc,ks,ems,rms)) ==> *)
+      inj-event(ClientFinishedWithID(ID,pubLTK,pubAK,psk,cr,sr,offer,mode,kc,ks,ems,rms)) ==>
+      (* event(ClientFinishedWithBothPub(pubAK,psk,pubEK,cr,sr,offer,mode,kc,ks,ems,rms)) ==> *)
+      (* inj-event(PreServerFinished(pubEK,psk,cr,sr,offer,mode,kc,ks,ems)) || *)
+      inj-event(PreServerFinishedWithID(ID,pubLTK,pubAK,psk,cr,sr,offer,mode,kc,ks,ems))
+      (* event(PreServerFinishedWithBothPub(pubAK,psk,pubEK,cr,sr,offer,mode,kc,ks,ems)) || *)
 .
 
 (**********************************************************************)
@@ -686,8 +820,47 @@ query pubEK:pubkey,dev_state:bitstring,quote:bitstring,
       inj-event(ClientComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr,pubEK,dev_state)) ==>
       inj-event(PreServerComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,cr,sr,pubEK,dev_state)) ||
       event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+      (* event(SentBadElement) || *)
+      event(LeakedAK(pubAK))
+.
+
+(* Result: true  *)
+query pubEK:pubkey,dev_state:bitstring,quote:bitstring,
+      cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,
+      psk:preSharedKey, e:element,
+      offer:params, mode:params, ID_S:identity,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      inj-event(ClientComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr,pubEK,dev_state)) ==>
+      inj-event(PreServerComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,cr,sr,pubEK,dev_state)) ||
+      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
       event(ServerChoosesHash(cr',sr',WeakHash)) ||
       (* event(SentBadElement) || *)
-      event(LeakedAK(pubAK)) ||
+      event(LeakedLTK(pubLTK))
+.
+
+(* Expected false unless paired with trusted 3rd party root-of-trust, such as a signed AR *)
+query pubEK:pubkey,dev_state:bitstring,quote:bitstring,
+      cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,
+      psk:preSharedKey, e:element,
+      offer:params, mode:params, ID_S:identity,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      inj-event(ClientComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr,pubEK,dev_state)) ==>
+      inj-event(PreServerComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,cr,sr,pubEK,dev_state)) ||
+      event(ServerChoosesKEX(cr,sr,DHE_13(WeakDH,e))) ||
+      event(ServerChoosesHash(cr',sr',WeakHash)) ||
+      (* event(SentBadElement) || *)
       event(LeakedEK(pubEK))
+.
+
+(* Sanity check: should be false without RHS disjunctions *)
+query pubEK:pubkey,dev_state:bitstring,quote:bitstring,
+      cr:random, sr:random, cr':random, sr':random,
+      ID:identity,pubLTK:pubkey,pubAK:pubkey,
+      psk:preSharedKey, e:element,
+      offer:params, mode:params, ID_S:identity,
+      kc:ae_key,ks:ae_key,ems:bitstring,rms:bitstring;
+      inj-event(ClientComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,rms,cr,sr,pubEK,dev_state)) ==>
+      inj-event(PreServerComp(ID_S,pubLTK,psk,offer,mode,kc,ks,ems,cr,sr,pubEK,dev_state))
 .

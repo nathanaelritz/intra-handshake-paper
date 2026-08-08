@@ -1,0 +1,49 @@
+--------------------------------------------------------------
+Verification summary:
+
+Query not event(Accepted(ev)) is false.
+
+Query not event(Appraised(log)) is false.
+
+Query not event(ClientConn(ev)) is false.
+
+Query not event(ClientFinished(pubAK_5,psk_2,cr_2,sr_2,offer_2,mode_2,kc_4,ks_4,ems_4,rms_2)) is false.
+
+Query not event(ClientFinRecentAgr(ID_S_5,ID_C_3,pubLTK_6,psk_2,offer_2,mode_2,kc_4,ks_4,ems_4,rms_2,cr_2,sr_2)) is false.
+
+Query not event(ServerFinished(cr_2,sr_2,psk_2,p,offer_2,mode_2,kc_4,ks_4,ems_4,rms_2)) is false.
+
+Query not (event(ServerID(idS,gxy_2)) && event(ClientID(idXS,gxy_2))) is false.
+
+Query not (event(ClientFinishedWithBothPub(pubAK_5,psk_2,pubEK_6,cr_2,sr_2,offer_2,mode_2,kc_4,ks_4,ems_4,rms_2)) && attacker(kc_4)) is false.
+
+Query not (event(ClientComp(ID_S_5,pubLTK_6,psk_2,offer_2,mode_2,kc_4,ks_4,ems_4,rms_2,cr_2,sr_2,pubEK_6,dev_state)) && event(PreServerComp(ID_S_5,pubLTK_6,psk_2,offer_2,mode_2,kc_4,ks_4,ems_4,cr_2,sr_2,pubEK_6,dev_state))) is false.
+
+Query not event(AcceptedRdata(rdata_2)) is false.
+
+Query event(ClientFinished(pubEK_6,psk_2,cr_2,sr_2,offer_2,mode_2,kc_4,ks_4,ems_4,rms_2)) && event(ServerFinished(cr_2,sr_2,psk_2,pubLTK_6,offer_2,mode_2,kc_4,ks_4,ems_4,rms_2)) ==> event(ServerChoosesKEX(cr_2,sr_2,DHE_13(WeakDH,e))) || event(ServerChoosesHash(cr',sr',WeakHash)) || event(SentBadElement) || event(LeakedAK(pubAK_5)) || event(LeakedEK(pubEK_6)) || event(LeakedLTK(pubLTK_6)) is false.
+
+
+Query event(ClientComp(ID_S_5,pubLTK_6,psk_2,offer_2,mode_2,kc_4,ks_4,ems_4,rms_2,cr_2,sr_2,pubEK_6,dev_state)) && event(ServerComp(ID_S_5,pubLTK_6,psk_2,offer_2,mode_2,kc_4,ks_4,ems_4,cr_2,sr_2,pubEK_6,dev_state)) ==> event(ServerChoosesKEX(cr_2,sr_2,DHE_13(WeakDH,e))) || event(ServerChoosesHash(cr',sr',WeakHash)) || event(SentBadElement) || event(LeakedAK(pubAK_5)) || event(LeakedEK(pubEK_6)) || event(LeakedLTK(pubLTK_6)) is false.
+
+Query not (event(ClientStateEv(ev,gxy_2)) && event(ServerStateEv(ev,gxy_2))) is false.
+
+Query not (event(ClientStateEvKch(ev,kch_4)) && event(ServerStateEvKch(ev,kch_4))) is false.
+
+Query not (event(ClientStateEvKc(ev,kc_4)) && event(ServerStateEvKc(ev,kc_4))) is false.
+
+Query not (event(ClientStateEvID(ev,kc_4,ID,pubLTK_6,pubEK_6)) && event(ServerStateEvID(ev,kc_4,ID,pubLTK_6,pubEK_6))) is false.
+
+Query event(ClientStateEv(ev,gxy1)) && event(ServerStateEv(ev,gxy2)) ==> gxy1 = gxy2 is true.
+
+Query event(ClientStateEvKch(ev,kch1)) && event(ServerStateEvKch(ev,kch2)) ==> kch1 = kch2 is true.
+
+Query event(ClientStateEvKc(ev,kc1)) && event(ServerStateEvKc(ev,kc2)) ==> kc1 = kc2 is false.
+
+Query event(ClientStateEvID(ev,kc1,ID,pubLTK_6,pubEK_6)) && event(ServerStateEvID(ev,kc2,ID,pubLTK_6,pubEK_6)) ==> kc1 = kc2 is true.
+
+Query event(ClientFinishedWithBothPub(pubAK_5,psk_2,pubEK_6,cr_2,sr_2,offer_2,mode_2,kc_4,ks_4,ems_4,rms_2)) && attacker(kc_4) ==> event(ServerChoosesKEX(cr_2,sr_2,DHE_13(WeakDH,e))) || event(SentBadElement) || event(LeakedAK(pubAK_5)) is true.
+
+Query inj-event(ClientComp(ID_S_5,pubLTK_6,psk_2,offer_2,mode_2,kc_4,ks_4,ems_4,rms_2,cr_2,sr_2,pubEK_6,dev_state)) ==> inj-event(PreServerComp(ID_S_5,pubLTK_6,psk_2,offer_2,mode_2,kc_4,ks_4,ems_4,cr_2,sr_2,pubEK_6,dev_state)) || event(ServerChoosesKEX(cr_2,sr_2,DHE_13(WeakDH,e))) || event(LeakedAK(pubAK_5)) is true.
+
+--------------------------------------------------------------
